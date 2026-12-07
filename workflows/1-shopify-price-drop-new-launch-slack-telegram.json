@@ -1,0 +1,393 @@
+{
+  "name": "Shopify Competitor Price Drop & New Launch -> Slack / Telegram Alert",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Shopify Competitor Price Drop & New Launch Alerts\n\n**What this workflow does:**\n1. Runs automatically every day at 09:00 via Schedule Trigger.\n2. Calls the **Shopify Competitor Change & Best-Seller Monitor** Apify Actor using a persistent `stateStoreName` so it compares today's catalog with yesterday's snapshot.\n3. Filters actionable `CHANGE_EVENT` items (`PRICE_DROP`, `PRICE_INCREASE`, `NEW_PRODUCT`, `RESTOCKED`, `OUT_OF_STOCK`).\n4. Sends clean, formatted alerts directly to **Slack** and/or **Telegram** — zero spam when nothing changes!\n\n### Quick Setup (3 Minutes)\n1. Open **1. Monitor Settings** and replace `jocose_atelier~shopify-competitor-monitor`, `storeUrls`, and your channel/chat IDs.\n2. Open **2. Run Apify Shopify Monitor** and attach an **HTTP Bearer Auth** credential with your Apify API Token (`console.apify.com/settings/integrations`).\n3. Connect your **Slack** and/or **Telegram** credentials (disable whichever channel you don't need).\n4. Run once manually to create your **Baseline snapshot** (`BASELINE_CREATED`), then activate the workflow!",
+        "height": 340,
+        "width": 520,
+        "color": 4
+      },
+      "id": "a1000001-0001-4000-8000-000000000001",
+      "name": "Setup Guide",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-280, -280]
+    },
+    {
+      "parameters": {
+        "content": "### Cost & Fairness Note\n- Uses Apify **Pay-Per-Event** (`store-monitored` + `change-detected`).\n- `maxTotalChargeUsd` caps your maximum spend per run.\n- Non-Shopify, 404, or password-protected URLs incur **$0 charge**.",
+        "height": 140,
+        "width": 320,
+        "color": 5
+      },
+      "id": "a1000001-0001-4000-8000-000000000002",
+      "name": "Billing Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [280, -180]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "a1000001-0001-4000-8000-000000000003",
+      "name": "Daily Schedule (09:00)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-260, 140]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-actor-id",
+              "name": "apifyActorId",
+              "value": "jocose_atelier~shopify-competitor-monitor",
+              "type": "string"
+            },
+            {
+              "id": "cfg-stores",
+              "name": "storeUrls",
+              "value": "={{ [\"allbirds.com\", \"gymshark.com\", \"colourpop.com\"] }}",
+              "type": "array"
+            },
+            {
+              "id": "cfg-state-store",
+              "name": "stateStoreName",
+              "value": "shopify-monitor-state",
+              "type": "string"
+            },
+            {
+              "id": "cfg-threshold",
+              "name": "priceChangeThresholdPct",
+              "value": 2,
+              "type": "number"
+            },
+            {
+              "id": "cfg-max-products",
+              "name": "maxProductsPerStore",
+              "value": 1000,
+              "type": "number"
+            },
+            {
+              "id": "cfg-max-usd",
+              "name": "maxTotalChargeUsd",
+              "value": 1,
+              "type": "number"
+            },
+            {
+              "id": "cfg-slack-channel",
+              "name": "slackChannel",
+              "value": "#competitor-alerts",
+              "type": "string"
+            },
+            {
+              "id": "cfg-telegram-chat",
+              "name": "telegramChatId",
+              "value": "YOUR_TELEGRAM_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1000001-0001-4000-8000-000000000004",
+      "name": "1. Monitor Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [-20, 140]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.apify.com/v2/acts/{{ $json.apifyActorId }}/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "clean",
+              "value": "true"
+            },
+            {
+              "name": "memory",
+              "value": "512"
+            },
+            {
+              "name": "timeout",
+              "value": "300"
+            },
+            {
+              "name": "maxTotalChargeUsd",
+              "value": "={{ $json.maxTotalChargeUsd }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"storeUrls\": {{ JSON.stringify($json.storeUrls) }},\n  \"stateStoreName\": {{ JSON.stringify($json.stateStoreName) }},\n  \"trackBestSellers\": true,\n  \"bestSellerTopN\": 20,\n  \"priceChangeThresholdPct\": {{ $json.priceChangeThresholdPct }},\n  \"firstRunBehavior\": \"emit_baseline_summary\",\n  \"maxProductsPerStore\": {{ $json.maxProductsPerStore }},\n  \"includeRawSnapshotSummary\": true,\n  \"proxyConfiguration\": {\n    \"useApifyProxy\": true\n  }\n}",
+        "options": {
+          "timeout": 310000
+        }
+      },
+      "id": "a1000001-0001-4000-8000-000000000005",
+      "name": "2. Run Apify Shopify Monitor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 140],
+      "notesInFlow": true,
+      "notes": "Calls Apify synchronously and returns all dataset items."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-is-change",
+              "leftValue": "={{ $json.recordType }}",
+              "rightValue": "CHANGE_EVENT",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1000001-0001-4000-8000-000000000006",
+      "name": "3. Is Change Event?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [500, 140]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ALLOWED_EVENTS = new Set([\n  'PRICE_DROP',\n  'NEW_PRODUCT',\n  'RESTOCKED',\n  'OUT_OF_STOCK',\n  'PRICE_INCREASE',\n  'REMOVED_PRODUCT',\n]);\n\nconst BADGE = {\n  PRICE_DROP: '🔻 PRICE DROP',\n  PRICE_INCREASE: '🔺 PRICE INCREASE',\n  NEW_PRODUCT: '🆕 NEW LAUNCH',\n  REMOVED_PRODUCT: '🗑️ REMOVED SKU',\n  RESTOCKED: '✅ RESTOCKED',\n  OUT_OF_STOCK: '⛔ OUT OF STOCK',\n};\n\nconst config = $('1. Monitor Settings').first().json;\nconst escapeHtml = (str) =>\n  String(str ?? '')\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;');\n\nconst fmtPrice = (val, currency) => {\n  if (val === null || val === undefined) return 'N/A';\n  return currency ? `${currency} ${Number(val).toFixed(2)}` : `$${Number(val).toFixed(2)}`;\n};\n\nconst output = [];\nfor (const item of $input.all()) {\n  const d = item.json;\n  if (!ALLOWED_EVENTS.has(d.eventType)) continue;\n\n  const badge = BADGE[d.eventType] ?? d.eventType;\n  const variantInfo = d.variantTitle\n    ? ` (${d.variantTitle})`\n    : d.affectedVariantsCount && d.affectedVariantsCount > 1\n      ? ` (${d.affectedVariantsCount} variants)`\n      : '';\n\n  let detailLine = '';\n  if (d.eventType === 'PRICE_DROP' || d.eventType === 'PRICE_INCREASE') {\n    detailLine = `Price: ${fmtPrice(d.oldPrice, d.currency)} → ${fmtPrice(d.newPrice, d.currency)} (${d.changePct > 0 ? '+' : ''}${d.changePct}%)`;\n  } else if (d.eventType === 'NEW_PRODUCT') {\n    detailLine = `Launch Price: ${fmtPrice(d.newPrice, d.currency)} | In Stock: ${d.newInStock ? 'Yes' : 'No'} (${d.availableVariantCount ?? 0}/${d.totalVariantCount ?? 0} variants)`;\n  } else if (d.eventType === 'RESTOCKED' || d.eventType === 'OUT_OF_STOCK') {\n    detailLine = `Stock: ${d.availableVariantCount ?? 0}/${d.totalVariantCount ?? 0} variants | Price: ${fmtPrice(d.newPrice, d.currency)}`;\n  } else if (d.eventType === 'REMOVED_PRODUCT') {\n    detailLine = `Last Price: ${fmtPrice(d.oldPrice, d.currency)}`;\n  }\n\n  const slackText = [\n    `*${badge}* — *${d.storeDomain}*`,\n    `*${d.title}*${variantInfo}`,\n    detailLine,\n    `<${d.productUrl}|View Product>`,\n  ].filter(Boolean).join('\\n');\n\n  const telegramHtml = [\n    `<b>${escapeHtml(badge)}</b> — <code>${escapeHtml(d.storeDomain)}</code>`,\n    `<b>${escapeHtml(d.title)}</b>${escapeHtml(variantInfo)}`,\n    escapeHtml(detailLine),\n    `<a href=\"${escapeHtml(d.productUrl)}\">View Product</a>`,\n  ].filter(Boolean).join('\\n');\n\n  output.push({\n    json: {\n      ...d,\n      slackChannel: config.slackChannel,\n      telegramChatId: config.telegramChatId,\n      slackText,\n      telegramHtml,\n    },\n  });\n}\n\nreturn output;"
+      },
+      "id": "a1000001-0001-4000-8000-000000000007",
+      "name": "4. Format Alert Messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [760, 40]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "={{ $json.slackChannel }}",
+          "mode": "name"
+        },
+        "text": "={{ $json.slackText }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false,
+          "unfurl_links": false
+        }
+      },
+      "id": "a1000001-0001-4000-8000-000000000008",
+      "name": "5A. Send Slack Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1040, -60],
+      "notesInFlow": true,
+      "notes": "Connect Slack credential or disable node if using Telegram only."
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.telegramChatId }}",
+        "text": "={{ $json.telegramHtml }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "a1000001-0001-4000-8000-000000000009",
+      "name": "5B. Send Telegram Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1040, 140],
+      "disabled": true,
+      "notesInFlow": true,
+      "notes": "Optional: enable and attach your Telegram Bot credential."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-is-error-or-baseline",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "inaccessible_or_not_shopify",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1000001-0001-4000-8000-000000000010",
+      "name": "4B. Store Skipped?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [760, 280]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "={{ $('1. Monitor Settings').first().json.slackChannel }}",
+          "mode": "name"
+        },
+        "text": "=⚠️ *Skipped Store (Zero Charge)*: `{{ $json.storeDomain }}`\nReason: {{ $json.reason }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "a1000001-0001-4000-8000-000000000011",
+      "name": "5C. Notify Skipped Store",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1040, 320],
+      "disabled": true,
+      "notesInFlow": true,
+      "notes": "Optional warning if a competitor becomes password-protected or blocks /products.json."
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Daily Schedule (09:00)": {
+      "main": [
+        [
+          {
+            "node": "1. Monitor Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1. Monitor Settings": {
+      "main": [
+        [
+          {
+            "node": "2. Run Apify Shopify Monitor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Run Apify Shopify Monitor": {
+      "main": [
+        [
+          {
+            "node": "3. Is Change Event?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3. Is Change Event?": {
+      "main": [
+        [
+          {
+            "node": "4. Format Alert Messages",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "4B. Store Skipped?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4. Format Alert Messages": {
+      "main": [
+        [
+          {
+            "node": "5A. Send Slack Alert",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "5B. Send Telegram Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4B. Store Skipped?": {
+      "main": [
+        [
+          {
+            "node": "5C. Notify Skipped Store",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "1a2b3c4d-0001-4000-8000-000000000001",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "shopify-competitor-monitor-template-1"
+  },
+  "tags": [
+    {
+      "name": "Shopify"
+    },
+    {
+      "name": "Apify"
+    },
+    {
+      "name": "Ecommerce"
+    },
+    {
+      "name": "Competitor Monitoring"
+    }
+  ]
+}

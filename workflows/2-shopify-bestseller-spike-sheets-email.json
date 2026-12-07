@@ -1,0 +1,345 @@
+{
+  "name": "Shopify Best-Seller Spike Tracker -> Google Sheets + Email Digest",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Shopify Best-Seller Spike Tracker (Google Sheets + HTML Digest)\n\n**What this workflow does:**\n1. Runs on a daily or weekly schedule to spot breakout winning products across competitor Shopify stores.\n2. Logs every `BEST_SELLER_NEW_ENTRY` and `BEST_SELLER_RANK_JUMP` (`>= 3` spots climbed) to a **Google Sheet** tab (`BestSellerSpikes`).\n3. Logs per-store KPI snapshots (total products, avg price, discounted %, best-seller source) to a second tab (`StoreKPIs`).\n4. Compiles **1 clean HTML Email Digest** summarizing all rank spikes and store stats (no email spam!).\n\n### Quick Setup (4 Minutes)\n1. Create a Google Sheet with two tabs:\n   - **`BestSellerSpikes`** headers: `detectedAt`, `storeDomain`, `eventType`, `title`, `handle`, `oldRank`, `newRank`, `rankDelta`, `price`, `currency`, `productUrl`, `summary`\n   - **`StoreKPIs`** headers: `checkedAt`, `storeDomain`, `status`, `totalProducts`, `inStockProducts`, `discountedPct`, `avgPrice`, `currency`, `bestSellerMethod`, `changesDetected`, `top1BestSeller`\n2. Open **1. Tracker Settings** and set your Apify Actor ID, `storeUrls`, `googleSheetId`, and `digestEmailTo`.\n3. Attach **HTTP Bearer Auth** (Apify API Token), **Google Sheets OAuth2**, and **SMTP** credentials.\n4. Run once manually to capture the baseline, then activate!",
+        "height": 380,
+        "width": 560,
+        "color": 6
+      },
+      "id": "b2000001-0001-4000-8000-000000000001",
+      "name": "Setup Guide",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-280, -320]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 8,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "id": "b2000001-0001-4000-8000-000000000002",
+      "name": "Daily Schedule (08:30)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-260, 160]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bs-actor-id",
+              "name": "apifyActorId",
+              "value": "jocose_atelier~shopify-competitor-monitor",
+              "type": "string"
+            },
+            {
+              "id": "bs-stores",
+              "name": "storeUrls",
+              "value": "={{ [\"colourpop.com\", \"allbirds.com\", \"gymshark.com\"] }}",
+              "type": "array"
+            },
+            {
+              "id": "bs-state-store",
+              "name": "stateStoreName",
+              "value": "shopify-bestseller-tracker-state",
+              "type": "string"
+            },
+            {
+              "id": "bs-top-n",
+              "name": "bestSellerTopN",
+              "value": 30,
+              "type": "number"
+            },
+            {
+              "id": "bs-max-usd",
+              "name": "maxTotalChargeUsd",
+              "value": 1,
+              "type": "number"
+            },
+            {
+              "id": "bs-sheet-id",
+              "name": "googleSheetId",
+              "value": "YOUR_GOOGLE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "bs-email-from",
+              "name": "digestEmailFrom",
+              "value": "alerts@yourdomain.com",
+              "type": "string"
+            },
+            {
+              "id": "bs-email-to",
+              "name": "digestEmailTo",
+              "value": "founder@yourdomain.com",
+              "type": "string"
+            },
+            {
+              "id": "bs-send-empty",
+              "name": "sendDigestWhenNoSpikes",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b2000001-0001-4000-8000-000000000003",
+      "name": "1. Tracker Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [-20, 160]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.apify.com/v2/acts/{{ $json.apifyActorId }}/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "clean",
+              "value": "true"
+            },
+            {
+              "name": "memory",
+              "value": "512"
+            },
+            {
+              "name": "timeout",
+              "value": "300"
+            },
+            {
+              "name": "maxTotalChargeUsd",
+              "value": "={{ $json.maxTotalChargeUsd }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"storeUrls\": {{ JSON.stringify($json.storeUrls) }},\n  \"stateStoreName\": {{ JSON.stringify($json.stateStoreName) }},\n  \"trackBestSellers\": true,\n  \"bestSellerTopN\": {{ $json.bestSellerTopN }},\n  \"priceChangeThresholdPct\": 5,\n  \"firstRunBehavior\": \"emit_baseline_summary\",\n  \"maxProductsPerStore\": 1000,\n  \"includeRawSnapshotSummary\": true,\n  \"proxyConfiguration\": {\n    \"useApifyProxy\": true\n  }\n}",
+        "options": {
+          "timeout": 310000
+        }
+      },
+      "id": "b2000001-0001-4000-8000-000000000004",
+      "name": "2. Run Apify Shopify Monitor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 160]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = [];\nfor (const item of $input.all()) {\n  const d = item.json;\n  if (\n    d.recordType === 'CHANGE_EVENT' &&\n    (d.eventType === 'BEST_SELLER_NEW_ENTRY' || d.eventType === 'BEST_SELLER_RANK_JUMP')\n  ) {\n    rows.push({\n      json: {\n        detectedAt: d.detectedAt,\n        storeDomain: d.storeDomain,\n        eventType: d.eventType,\n        title: d.title,\n        handle: d.handle,\n        oldRank: d.oldRank ?? 'NEW',\n        newRank: d.newRank,\n        rankDelta: d.rankDelta ?? '',\n        price: d.newPrice ?? '',\n        currency: d.currency ?? '',\n        productUrl: d.productUrl,\n        summary: d.summary,\n      },\n    });\n  }\n}\nreturn rows;"
+      },
+      "id": "b2000001-0001-4000-8000-000000000005",
+      "name": "3A. Extract Best-Seller Spikes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [540, -20]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('1. Tracker Settings').first().json.googleSheetId }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "BestSellerSpikes",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "b2000001-0001-4000-8000-000000000006",
+      "name": "4A. Append to Google Sheets (Spikes)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [820, -20]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = [];\nfor (const item of $input.all()) {\n  const d = item.json;\n  if (d.recordType !== 'STORE_SUMMARY') continue;\n  rows.push({\n    json: {\n      checkedAt: d.checkedAt,\n      storeDomain: d.storeDomain,\n      status: d.status,\n      totalProducts: d.totalProducts,\n      inStockProducts: d.inStockProducts,\n      discountedPct: d.discountedPct,\n      avgPrice: d.avgPrice ?? '',\n      currency: d.currency ?? '',\n      bestSellerMethod: d.bestSellerMethod,\n      changesDetected: d.changesDetected,\n      top1BestSeller: d.topBestSellers?.[0]?.handle ?? '',\n    },\n  });\n}\nreturn rows;"
+      },
+      "id": "b2000001-0001-4000-8000-000000000007",
+      "name": "3B. Extract Store KPI Rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [540, 160]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('1. Tracker Settings').first().json.googleSheetId }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "StoreKPIs",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "b2000001-0001-4000-8000-000000000008",
+      "name": "4B. Append to Google Sheets (KPIs)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [820, 160]
+    },
+    {
+      "parameters": {
+        "jsCode": "const config = $('1. Tracker Settings').first().json;\nconst items = $input.all().map((i) => i.json);\n\nconst spikes = items.filter(\n  (d) =>\n    d.recordType === 'CHANGE_EVENT' &&\n    (d.eventType === 'BEST_SELLER_NEW_ENTRY' || d.eventType === 'BEST_SELLER_RANK_JUMP')\n);\nconst otherChanges = items.filter(\n  (d) =>\n    d.recordType === 'CHANGE_EVENT' &&\n    d.eventType !== 'BEST_SELLER_NEW_ENTRY' &&\n    d.eventType !== 'BEST_SELLER_RANK_JUMP'\n);\nconst summaries = items.filter((d) => d.recordType === 'STORE_SUMMARY');\n\nif (spikes.length === 0 && !config.sendDigestWhenNoSpikes) {\n  return [];\n}\n\nconst esc = (v) =>\n  String(v ?? '')\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;');\n\nconst dateStr = new Date().toISOString().slice(0, 10);\n\nconst spikeRowsHtml = spikes.length\n  ? spikes\n      .map((s) => {\n        const badge = s.eventType === 'BEST_SELLER_NEW_ENTRY' ? '🔥 NEW TOP N' : `🚀 +${s.rankDelta} SPOTS`;\n        const move = s.oldRank ? `#${s.oldRank} → #${s.newRank}` : `New at #${s.newRank}`;\n        const price = s.newPrice !== null && s.newPrice !== undefined\n          ? `${s.currency ?? '$'} ${Number(s.newPrice).toFixed(2)}`\n          : '—';\n        return `<tr>\n          <td style=\"padding:8px;border-bottom:1px solid #e5e7eb;\"><strong>${esc(badge)}</strong></td>\n          <td style=\"padding:8px;border-bottom:1px solid #e5e7eb;\">${esc(s.storeDomain)}</td>\n          <td style=\"padding:8px;border-bottom:1px solid #e5e7eb;\"><a href=\"${esc(s.productUrl)}\">${esc(s.title)}</a></td>\n          <td style=\"padding:8px;border-bottom:1px solid #e5e7eb;\">${esc(move)}</td>\n          <td style=\"padding:8px;border-bottom:1px solid #e5e7eb;\">${esc(price)}</td>\n        </tr>`;\n      })\n      .join('')\n  : '<tr><td colspan=\"5\" style=\"padding:12px;color:#6b7280;\">No best-seller spikes detected in this run.</td></tr>';\n\nconst summaryRowsHtml = summaries\n  .map((st) => `<tr>\n    <td style=\"padding:8px;border-bottom:1px solid #e5e7eb;\">${esc(st.storeDomain)}</td>\n    <td style=\"padding:8px;border-bottom:1px solid #e5e7eb;\">${esc(st.status)}</td>\n    <td style=\"padding:8px;border-bottom:1px solid #e5e7eb;\">${esc(st.totalProducts)} (${esc(st.inStockProducts)} in stock)</td>\n    <td style=\"padding:8px;border-bottom:1px solid #e5e7eb;\">${esc(st.discountedPct)}%</td>\n    <td style=\"padding:8px;border-bottom:1px solid #e5e7eb;\">${st.avgPrice !== null && st.avgPrice !== undefined ? esc(`${st.currency ?? ''} ${st.avgPrice}`) : '—'}</td>\n    <td style=\"padding:8px;border-bottom:1px solid #e5e7eb;\">${esc(st.bestSellerMethod)}</td>\n  </tr>`)\n  .join('');\n\nconst html = `\n<div style=\"font-family:Arial,Helvetica,sans-serif;max-width:760px;margin:0 auto;color:#111827;\">\n  <h2 style=\"margin-bottom:4px;\">Shopify Best-Seller Spike Digest (${esc(dateStr)})</h2>\n  <p style=\"color:#4b5563;margin-top:0;\">Detected <strong>${spikes.length}</strong> best-seller spike(s) and <strong>${otherChanges.length}</strong> other catalog change(s) across <strong>${summaries.length}</strong> store(s).</p>\n  <h3 style=\"margin-top:24px;\">Trending Best-Seller Moves</h3>\n  <table style=\"width:100%;border-collapse:collapse;font-size:13px;\">\n    <thead>\n      <tr style=\"background:#f3f4f6;text-align:left;\">\n        <th style=\"padding:8px;\">Signal</th>\n        <th style=\"padding:8px;\">Store</th>\n        <th style=\"padding:8px;\">Product</th>\n        <th style=\"padding:8px;\">Rank Move</th>\n        <th style=\"padding:8px;\">Price</th>\n      </tr>\n    </thead>\n    <tbody>${spikeRowsHtml}</tbody>\n  </table>\n  <h3 style=\"margin-top:24px;\">Store Health &amp; KPI Snapshot</h3>\n  <table style=\"width:100%;border-collapse:collapse;font-size:13px;\">\n    <thead>\n      <tr style=\"background:#f3f4f6;text-align:left;\">\n        <th style=\"padding:8px;\">Store</th>\n        <th style=\"padding:8px;\">Status</th>\n        <th style=\"padding:8px;\">Catalog</th>\n        <th style=\"padding:8px;\">Discounted</th>\n        <th style=\"padding:8px;\">Avg Price</th>\n        <th style=\"padding:8px;\">Source</th>\n      </tr>\n    </thead>\n    <tbody>${summaryRowsHtml}</tbody>\n  </table>\n  <p style=\"margin-top:24px;font-size:12px;color:#6b7280;\">Powered by Shopify Competitor Change &amp; Best-Seller Monitor on Apify.</p>\n</div>`;\n\nreturn [\n  {\n    json: {\n      fromEmail: config.digestEmailFrom,\n      toEmail: config.digestEmailTo,\n      subject: `[Shopify Radar] ${spikes.length} Best-Seller Spike(s) Detected — ${dateStr}`,\n      html,\n      spikeCount: spikes.length,\n      storeCount: summaries.length,\n    },\n  },\n];"
+      },
+      "id": "b2000001-0001-4000-8000-000000000009",
+      "name": "3C. Build HTML Email Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [540, 340]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $json.fromEmail }}",
+        "toEmail": "={{ $json.toEmail }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "b2000001-0001-4000-8000-000000000010",
+      "name": "4C. Send Email Digest",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [820, 340],
+      "notesInFlow": true,
+      "notes": "Connect any SMTP credential (Gmail App Password, Resend, Mailgun, Postmark)."
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Daily Schedule (08:30)": {
+      "main": [
+        [
+          {
+            "node": "1. Tracker Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1. Tracker Settings": {
+      "main": [
+        [
+          {
+            "node": "2. Run Apify Shopify Monitor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Run Apify Shopify Monitor": {
+      "main": [
+        [
+          {
+            "node": "3A. Extract Best-Seller Spikes",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "3B. Extract Store KPI Rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "3C. Build HTML Email Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3A. Extract Best-Seller Spikes": {
+      "main": [
+        [
+          {
+            "node": "4A. Append to Google Sheets (Spikes)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3B. Extract Store KPI Rows": {
+      "main": [
+        [
+          {
+            "node": "4B. Append to Google Sheets (KPIs)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3C. Build HTML Email Digest": {
+      "main": [
+        [
+          {
+            "node": "4C. Send Email Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "2a2b3c4d-0002-4000-8000-000000000001",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "shopify-competitor-monitor-template-2"
+  },
+  "tags": [
+    {
+      "name": "Shopify"
+    },
+    {
+      "name": "Apify"
+    },
+    {
+      "name": "Google Sheets"
+    },
+    {
+      "name": "Best Sellers"
+    }
+  ]
+}
